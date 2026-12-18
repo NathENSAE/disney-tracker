@@ -437,11 +437,30 @@ async function syncMovieToFirestore(movie, metadata, existsInFirestore, updatedA
 
 async function main() {
   const skipFirestore = process.argv.includes("--no-firestore");
+  const refreshPosters = process.argv.includes("--refresh-posters");
   const tmdbApiKey = loadTmdbApiKey();
   const updatedAt = new Date().toISOString();
 
   fs.mkdirSync(MOVIES_DIR, { recursive: true });
   fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  // Load previous manifest to detect TMDB poster URL updates
+  const previousPosterByKey = new Map();
+  if (fs.existsSync(MANIFEST_FILE)) {
+    try {
+      const prev = JSON.parse(fs.readFileSync(MANIFEST_FILE, "utf8"));
+      for (const item of prev) {
+        if (item?.title && item?.posterPath) {
+          previousPosterByKey.set(
+            normalizeMovieTitle(item.title),
+            item.posterPath
+          );
+        }
+      }
+    } catch {
+      // Ignore malformed previous manifest
+    }
+  }
 
   const [wikiMovies, firestoreMovies] = await Promise.all([
     fetchWikipediaClassics(),
@@ -477,14 +496,19 @@ async function main() {
     const expectedFilename = `${safeName}.jpg`;
     let matchedFilename = existingFiles.get(expectedFilename.toLowerCase()) || null;
     const posterPath = tmdbMeta?.posterPath || existingFirestore?.posterPath || null;
+    const previousPosterPath = previousPosterByKey.get(normalizedKey) || null;
+    const posterChanged = Boolean(
+      posterPath && previousPosterPath && posterPath !== previousPosterPath
+    );
 
-    if (!matchedFilename && safeName && posterPath) {
-      const destPath = path.join(MOVIES_DIR, expectedFilename);
+    if (safeName && posterPath && (!matchedFilename || refreshPosters || posterChanged)) {
+      const targetFilename = matchedFilename || expectedFilename;
+      const destPath = path.join(MOVIES_DIR, targetFilename);
       try {
-        console.log(`Downloading poster for "${canonicalTitle}" -> ${expectedFilename}`);
+        console.log(`Downloading poster for "${canonicalTitle}" -> ${targetFilename}`);
         await downloadPoster(posterPath, destPath);
-        matchedFilename = expectedFilename;
-        existingFiles.set(expectedFilename.toLowerCase(), expectedFilename);
+        matchedFilename = targetFilename;
+        existingFiles.set(targetFilename.toLowerCase(), targetFilename);
       } catch (err) {
         console.warn(
           `  ! Could not download poster for "${canonicalTitle}": ${err.message}`
