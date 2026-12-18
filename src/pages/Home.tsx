@@ -4,7 +4,7 @@ import { useMovies } from "@/hooks/useMovies";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search } from "lucide-react";
+import { Search, Star } from "lucide-react";
 
 export default function Home() {
   const {
@@ -12,6 +12,7 @@ export default function Home() {
     filteredMovies,
     watched,
     movieImages,
+    movieMetadata,
     loading,
     toggleWatched,
     filterMovies,
@@ -21,6 +22,16 @@ export default function Home() {
   const [randomMovie, setRandomMovie] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'watched' | 'unwatched'>('all');
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
+
+  const handleImageError = (movie: string) => {
+    setFailedImages((prev) => {
+      if (prev.has(movie)) return prev;
+      const next = new Set(prev);
+      next.add(movie);
+      return next;
+    });
+  };
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     filterMovies(event.target.value);
@@ -104,23 +115,43 @@ export default function Home() {
         {/* Scrollable Movie Grid */}
         <div className="flex-1 overflow-y-auto pr-2">
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4 pb-20">
-            {filteredMovies
+            {[...filteredMovies]
               .sort((a, b) => a.localeCompare(b))
               .map((movie) => (
                 <Card key={movie} className={`overflow-hidden transition-all duration-300 hover:shadow-lg ${watched.has(movie) ? 'opacity-60 grayscale hover:grayscale-0 hover:opacity-100' : ''}`}>
                   <div className="relative aspect-[2/3] w-full bg-secondary/30">
-                    {movieImages[movie] ? (
+                    {movieImages[movie] && !failedImages.has(movie) ? (
                       <img
                         src={movieImages[movie]}
                         alt={movie}
                         className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
                         loading="lazy"
+                        onError={() => handleImageError(movie)}
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center text-muted-foreground p-4 text-center text-sm">
                         {movie}
                       </div>
                     )}
+                    {typeof movieMetadata[movie]?.rating === "number" &&
+                      movieMetadata[movie].rating > 0 && (
+                        <div
+                          className="absolute top-2 left-2"
+                          title={
+                            movieMetadata[movie]?.voteCount
+                              ? `Note TMDB : ${movieMetadata[movie].rating.toFixed(1)}/10 (${movieMetadata[movie].voteCount.toLocaleString("fr-FR")} votes)`
+                              : `Note TMDB : ${movieMetadata[movie].rating.toFixed(1)}/10`
+                          }
+                        >
+                          <Badge
+                            variant="secondary"
+                            className="bg-black/75 text-white hover:bg-black/85 backdrop-blur-sm border-white/10 gap-1 px-2"
+                          >
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                            <span>{movieMetadata[movie].rating.toFixed(1)}</span>
+                          </Badge>
+                        </div>
+                      )}
                     <div className="absolute top-2 right-2">
                       <Badge variant={watched.has(movie) ? "secondary" : "default"}>
                         {watched.has(movie) ? "Vu" : "À voir"}
@@ -195,7 +226,17 @@ export default function Home() {
             <CardContent className="flex flex-col items-center p-6 text-center space-y-4">
               <h2 className="text-2xl font-bold text-foreground">C'est parti pour...</h2>
               <div className="text-xl font-semibold text-primary">{randomMovie}</div>
-              {movieImages[randomMovie] && (
+              {typeof movieMetadata[randomMovie]?.rating === "number" &&
+                movieMetadata[randomMovie].rating > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="gap-1.5 px-2.5 py-1 text-sm"
+                  >
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    <span>{movieMetadata[randomMovie].rating.toFixed(1)} / 10</span>
+                  </Badge>
+                )}
+              {movieImages[randomMovie] && !failedImages.has(randomMovie) && (
                 <a
                   href={`https://www.google.com/search?q=Disney+plus+${encodeURIComponent(
                     randomMovie
@@ -208,6 +249,7 @@ export default function Home() {
                     src={movieImages[randomMovie]}
                     alt={randomMovie}
                     className="rounded-lg shadow-md w-48 object-cover"
+                    onError={() => handleImageError(randomMovie)}
                   />
                 </a>
               )}
